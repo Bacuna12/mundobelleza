@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Admin · Mundobelleza</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><a class="logo" href="/">Mundobelleza</a><button id="logout" class="ghost" hidden>Salir</button></header>
+<main>
+  <form id="login" class="panel">
+    <h2>Administración</h2>
+    <label>Correo<input name="email" type="email" required autocomplete="username"></label>
+    <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
+    <button>Entrar</button>
+  </form>
+  <p id="msg" role="status"></p>
+  <div id="panel" hidden>
+    <form id="product" class="panel">
+      <h2 id="formTitle">Nuevo producto</h2>
+      <label>Nombre<input name="name" required maxlength="120"></label>
+      <label>Categoría<input name="category" required maxlength="60"></label>
+      <label>Descripción<textarea name="description" maxlength="600"></textarea></label>
+      <label>Precio (COP)<input name="price" type="number" min="0" step="1" required></label>
+      <label>Foto (JPG, PNG o WebP, máx. 5 MB)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <label><input name="active" type="checkbox" checked> Visible en la tienda</label>
+      <div class="row"><button>Guardar</button><button type="reset" class="ghost">Limpiar</button></div>
+    </form>
+    <section class="panel"><h2>Productos</h2><div id="list"></div></section>
+    <section class="panel"><h2>Pedidos</h2><div id="orders"></div></section>
+  </div>
+</main>
+<script src="config.js"></script>
+<script type="module" src="admin.js"></script>
+</body>
+</html>

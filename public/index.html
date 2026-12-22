@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mundobelleza · Cosméticos</title>
+<meta name="description" content="Maquillaje y cuidado de la piel. Haz tu pedido en línea.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><a class="logo" href="/">Mundobelleza</a><button id="openCart">Carrito (<span id="count">0</span>)</button></header>
+<main>
+  <section class="hero"><h1>Tu belleza, a tu manera</h1><p>Maquillaje y cuidado de la piel. Elige, pide y te lo enviamos.</p></section>
+  <div class="chips" id="cats"></div>
+  <p id="status" class="muted">Cargando productos…</p>
+  <div class="grid" id="products"></div>
+</main>
+<footer>Mundobelleza</footer>
+<dialog id="cart">
+  <div class="line"><h2>Tu pedido</h2><button class="ghost" id="closeCart">Cerrar</button></div>
+  <div id="lines"></div>
+  <p class="line"><strong>Total</strong><strong id="total"></strong></p>
+  <form id="order">
+    <label>Nombre<input name="customer_name" required minlength="2" maxlength="100" autocomplete="name"></label>
+    <label>Celular<input name="phone" type="tel" required minlength="7" maxlength="20" autocomplete="tel"></label>
+    <label>Dirección y ciudad<input name="address" required minlength="5" maxlength="250" autocomplete="street-address"></label>
+    <p class="muted">Usamos estos datos solo para gestionar tu pedido.</p>
+    <button id="send">Enviar pedido</button>
+    <p id="msg" role="status"></p>
+    <a id="wa" class="btn" target="_blank" rel="noopener" hidden>Confirmar por WhatsApp</a>
+  </form>
+</dialog>
+<script src="config.js"></script>
+<script type="module" src="shop.js"></script>
+</body>
+</html>

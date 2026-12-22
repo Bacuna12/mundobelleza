@@ -23,7 +23,7 @@ function renderProducts() {
       el('div', { className: 'info' },
         el('p', { className: 'muted', textContent: p.category }),
         el('h3', { textContent: p.name }),
-        el('p', { className: 'muted', textContent: p.description }),
+        el('p', { className: 'muted desc', textContent: p.description }),
         el('span', { className: 'price', textContent: cop(p.price) }),
         el('button', { textContent: 'Agregar al carrito', onclick: () => add(p.id, 1) })))));
 }
@@ -39,9 +39,13 @@ function renderCart() {
       el('b', { textContent: p.qty }),
       el('button', { type: 'button', className: 'ghost', textContent: '+', ariaLabel: 'Agregar uno', onclick: () => add(p.id, 1) })))) : [el('p', { className: 'muted', textContent: 'Tu carrito está vacío.' })]));
   $('send').disabled = !list.length;
+  const n = list.reduce((s, p) => s + p.qty, 0);
+  $('cartbar').hidden = !n;
+  $('barCount').textContent = `Ver carrito (${n})`;
+  $('barTotal').textContent = $('total').textContent;
 }
 
-$('openCart').onclick = () => { $('msg').textContent = ''; $('wa').hidden = true; $('cart').showModal(); };
+$('openCart').onclick = $('cartbar').onclick = () => { $('msg').textContent = ''; $('wa').hidden = true; $('cart').showModal(); };
 $('closeCart').onclick = () => $('cart').close();
 
 $('order').onsubmit = async e => {

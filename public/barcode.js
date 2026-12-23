@@ -53,3 +53,55 @@ export function startScan(video, onCode) {
   })();
   return () => { stop = true; stream?.getTracks().forEach(t => t.stop()); video.srcObject = null; };
 }
+
+// ---- Búsqueda por nombre (Open Beauty Facts permite ~10 búsquedas por minuto)
+const STOP = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'y', 'e', 'con', 'para', 'por', 'en', 'x', 'al', 'un', 'una', 'und', 'unds', 'ml', 'gr', 'g', 'kg', 'lt', 'oz', 'cc', 'mg']);
+const SIZE = /^x?\d+([.,]\d+)?(ml|gr|g|kg|lt|l|oz|cc|mg|und|unds)?$/;
+const plain = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const tokens = s => plain(s).split(' ').filter(w => w.length >= 2 && !STOP.has(w) && !SIZE.test(w));
+
+let lastSearch = 0;
+async function slot(ms) {
+  const now = Date.now(), at = Math.max(now, lastSearch + ms);
+  lastSearch = at;
+  if (at > now) await new Promise(r => setTimeout(r, at - now));
+}
+
+async function searchOnce(words, gap) {
+  await slot(gap);
+  const url = `https://world.openbeautyfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(words.join(' '))}&search_simple=1&action=process&json=1&page_size=12&fields=code,product_name,brands,image_front_url`;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    return r.ok ? ((await r.json()).products || []) : [];
+  } catch { return []; }
+}
+
+export async function searchByName(name) {
+  const q = tokens(name);
+  if (!q.length) return null;
+  const gap = window.CONFIG?.searchGapMs ?? 6500;
+  let list = await searchOnce(q.slice(0, 5), gap);
+  if (!list.length && q.length > 3) list = await searchOnce(q.slice(0, 3), gap);
+  let best = null;
+  for (const p of list) {
+    const img = p.image_front_url || '';
+    if (!IMG_OK.test(img)) continue;
+    const cand = new Set(tokens(`${p.brands || ''} ${p.product_name || ''}`));
+    const score = q.filter(w => cand.has(w)).length / q.length;
+    if (!best || score > best.score) best = { score, name: [p.brands?.split(',')[0], p.product_name].filter(Boolean).join(' '), image: img, source: 'Open Beauty Facts' };
+  }
+  return best && best.score >= 0.5 ? best : null;
+}
+
+// Foto de un producto: primero por código de barras (exacto) y luego por nombre (aproximado)
+export async function findPhoto(p, { byName = true } = {}) {
+  if (p.barcode) {
+    const r = await lookup(p.barcode);
+    if (r?.image) return { ...r, how: 'código de barras', score: 1 };
+  }
+  if (byName) {
+    const r = await searchByName(p.name);
+    if (r) return { ...r, how: 'nombre' };
+  }
+  return null;
+}

@@ -1,5 +1,6 @@
 import { api, cop, el } from './api.js';
-import { cleanCode, validCode, lookup, canScan, startScan } from './barcode.js';
+import { cleanCode, validCode, lookup, canScan, startScan, findPhoto } from './barcode.js';
+import { setupPhotos } from './photos.js';
 import { ownImage, readFile, buildItems, enrich, validate, commit, renderPreview } from './import.js';
 
 const $ = id => document.getElementById(id);
@@ -26,6 +27,8 @@ $('login').onsubmit = run(async e => {
   await load();
 });
 
+setupPhotos({ call, getProducts: () => products, reload: () => load() });
+
 $('logout').onclick = async () => { try { await call('/auth/v1/logout', { method: 'POST' }); } catch {} location.reload(); };
 
 async function load() {
@@ -34,6 +37,7 @@ async function load() {
     call('/rest/v1/orders?select=*&order=created_at.desc&limit=100')]);
   products = list;
   renderProducts();
+  setupPhotos.refresh?.();
 
   $('orders').replaceChildren(...(orders.length ? orders.map(o => {
     const select = el('select', { ariaLabel: 'Estado del pedido' }, ...['nuevo', 'confirmado', 'enviado', 'entregado', 'cancelado'].map(s => el('option', { textContent: s, selected: s === o.status })));
@@ -72,6 +76,8 @@ function edit(p) {
   for (const k of ['name', 'category', 'description', 'price']) f.namedItem(k).value = p[k];
   f.namedItem('barcode').value = p.barcode || '';
   f.namedItem('active').checked = p.active;
+  showCurrent(p);
+  syncGoogle();
   $('formTitle').textContent = 'Editar producto';
   form.scrollIntoView();
 }
@@ -82,7 +88,22 @@ function setLookup(url) {
   if (url) { $('lookupImg').referrerPolicy = 'no-referrer'; $('lookupImg').src = url; }
 }
 
-form.onreset = () => { editing = null; setLookup(null); $('lookupMsg').textContent = ''; $('formTitle').textContent = 'Nuevo producto'; };
+form.onreset = () => { editing = null; setLookup(null); showCurrent(null); setTimeout(syncGoogle); $('lookupMsg').textContent = ''; $('formTitle').textContent = 'Nuevo producto'; };
+
+function showCurrent(p) { $('currentImg').hidden = !p?.image_url; if (p?.image_url) { $('currentImg').referrerPolicy = 'no-referrer'; $('currentImg').src = p.image_url; } }
+const syncGoogle = () => { $('googleImg').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(form.elements.namedItem('name').value.trim() + ' ' + (form.elements.namedItem('barcode').value || '')); };
+form.elements.namedItem('name').addEventListener('input', syncGoogle);
+
+// Busca la foto del producto que se está editando, usando su código y su nombre
+$('autoPhoto').onclick = run(async () => {
+  const f = form.elements, name = f.namedItem('name').value.trim(), barcode = cleanCode(f.namedItem('barcode').value);
+  if (!name && !barcode) return void ($('lookupMsg').textContent = 'Escribe el nombre o el código primero.');
+  $('lookupMsg').textContent = 'Buscando foto por código y por nombre…';
+  const r = await findPhoto({ name, barcode });
+  if (!r) { $('lookupMsg').textContent = 'No encontré foto. Usa "Buscar esta foto en Google Imágenes", copia el enlace de la imagen y pégalo en el campo de enlace.'; return; }
+  setLookup(r.image);
+  $('lookupMsg').textContent = `Encontrada (${r.source}, por ${r.how}): ${r.name || ''}. Si es el producto correcto, pulsa Guardar.`;
+});
 
 // ---- Buscar por código de barras
 async function searchCode() {
@@ -129,6 +150,10 @@ form.onsubmit = run(async e => {
     const name = `${crypto.randomUUID()}.${file.type.split('/')[1]}`;
     await call(`/storage/v1/object/productos/${name}`, { method: 'POST', raw: true, body: file, headers: { 'Content-Type': file.type } });
     body.image_url = `${window.CONFIG.url}/storage/v1/object/public/productos/${name}`;
+  } else if (v('photourl').value.trim()) {
+    const link = v('photourl').value.trim();
+    if (!/^https:\/\//i.test(link)) return say('El enlace de la foto debe empezar por https://');
+    body.image_url = await ownImage(link, call);
   } else if (lookupImage) {
     body.image_url = await ownImage(lookupImage, call);
   }

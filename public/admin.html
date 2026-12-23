@@ -29,10 +29,23 @@
       <label>Descripción<textarea name="description" maxlength="600"></textarea></label>
       <label>Precio (COP)<input name="price" type="number" min="0" step="1" required></label>
       <label>Foto (JPG, PNG o WebP, máx. 5 MB)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
-      <img id="lookupImg" class="thumb big" alt="Foto encontrada" hidden>
+      <label>O pega el enlace de una foto (https://…)<input name="photourl" type="url" maxlength="500" placeholder="https://…"></label>
+      <div class="row"><button type="button" id="autoPhoto" class="ghost">Buscar foto automáticamente</button></div>
+      <p class="muted"><a id="googleImg" href="https://www.google.com/search?tbm=isch&q=" target="_blank" rel="noopener">Buscar esta foto en Google Imágenes ↗</a></p>
+      <div class="row"><img id="currentImg" class="thumb big" alt="Foto actual" hidden><img id="lookupImg" class="thumb big" alt="Foto encontrada" hidden></div>
       <label><input name="active" type="checkbox" checked> Visible en la tienda</label>
       <div class="row"><button>Guardar</button><button type="reset" class="ghost">Limpiar</button></div>
     </form>
+    <section class="panel" id="photos">
+      <h2>Fotos de productos</h2>
+      <p class="muted">Busca en internet la foto de los productos que no tienen: primero por código de barras (exacto) y luego por nombre (aproximado). Antes de guardar revisas los resultados.</p>
+      <p id="photoStat" class="muted"></p>
+      <label class="check"><input id="byName" type="checkbox" checked> También buscar por nombre (más lento)</label>
+      <div class="row"><button id="photoStart">Buscar fotos (30 por vez)</button><button id="photoStop" class="ghost" hidden>Detener</button><button id="photoReset" class="ghost">Reiniciar</button></div>
+      <p id="photoMsg" class="muted" role="status"></p>
+      <div id="photoList"></div>
+      <div class="row"><button id="photoApply" hidden>Guardar fotos marcadas</button><button id="photoClear" class="ghost" hidden>Descartar</button></div>
+    </section>
     <section class="panel" id="bulk">
       <h2>Cargar desde Excel</h2>
       <p class="muted">Descarga la plantilla, llénala (código de barras, nombre, categoría, precio) y súbela. Si hay código de barras y falta el nombre o la foto, los busco en internet.</p>

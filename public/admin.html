@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
 <title>Admin · Mundobelleza</title>
 <link rel="icon" href="favicon.png">
 <link rel="stylesheet" href="styles.css">
@@ -19,19 +19,43 @@
   <div id="panel" hidden>
     <form id="product" class="panel">
       <h2 id="formTitle">Nuevo producto</h2>
+      <label>Código de barras (opcional)
+        <div class="codebox"><input name="barcode" inputmode="numeric" maxlength="14" pattern="[0-9]{6,14}" autocomplete="off" placeholder="7701234567890">
+          <button type="button" id="scanBtn">Escanear</button><button type="button" id="lookupBtn" class="ghost">Buscar</button></div>
+      </label>
+      <p id="lookupMsg" class="muted" role="status"></p>
       <label>Nombre<input name="name" required maxlength="120"></label>
       <label>Categoría<input name="category" required maxlength="60"></label>
       <label>Descripción<textarea name="description" maxlength="600"></textarea></label>
       <label>Precio (COP)<input name="price" type="number" min="0" step="1" required></label>
       <label>Foto (JPG, PNG o WebP, máx. 5 MB)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <img id="lookupImg" class="thumb big" alt="Foto encontrada" hidden>
       <label><input name="active" type="checkbox" checked> Visible en la tienda</label>
       <div class="row"><button>Guardar</button><button type="reset" class="ghost">Limpiar</button></div>
     </form>
-    <section class="panel"><h2>Productos</h2><div id="list"></div></section>
+    <section class="panel" id="bulk">
+      <h2>Cargar desde Excel</h2>
+      <p class="muted">Descarga la plantilla, llénala (código de barras, nombre, categoría, precio) y súbela. Si hay código de barras y falta el nombre o la foto, los busco en internet.</p>
+      <div class="row"><a class="btn ghost" href="plantilla-productos.xlsx" download>Descargar plantilla</a></div>
+      <label>Archivo (.xlsx o .csv)<input id="file" type="file" accept=".xlsx,.csv"></label>
+      <label class="check"><input id="doLookup" type="checkbox" checked> Buscar nombre y foto por código de barras</label>
+      <p id="bulkMsg" class="muted" role="status"></p>
+      <div id="preview"></div>
+      <div class="row"><button id="importBtn" hidden>Importar</button><button id="cancelImport" class="ghost" hidden>Cancelar</button></div>
+      <p class="muted">Datos de productos y fotos: Open Beauty Facts y Open Food Facts (licencia abierta). Revisa que sean los correctos.</p>
+    </section>
+    <section class="panel"><h2>Productos</h2><input id="filter" type="search" placeholder="Buscar por nombre o código" aria-label="Buscar producto"><div id="list"></div></section>
     <section class="panel"><h2>Pedidos</h2><div id="orders"></div></section>
   </div>
 </main>
+<dialog id="scanner">
+  <h2>Escanear código</h2>
+  <video id="video" playsinline muted></video>
+  <p id="scanMsg" class="muted">Apunta la cámara al código de barras.</p>
+  <button id="scanCancel" class="ghost">Cancelar</button>
+</dialog>
 <script src="config.js"></script>
+<script src="vendor/read-excel-file.min.js"></script>
 <script type="module" src="admin.js"></script>
 </body>
 </html>

@@ -1,14 +1,19 @@
 import { api, cop, el } from './api.js';
+import { cleanCode, validCode, lookup, canScan, startScan } from './barcode.js';
+import { ownImage, readFile, buildItems, enrich, validate, commit, renderPreview } from './import.js';
 
 const $ = id => document.getElementById(id);
 const form = $('product');
-let token, editing = null;
+let token, editing = null, products = [], lookupImage = null, pending = null;
 
 const say = t => { $('msg').textContent = t; };
 const call = (path, opts = {}) => api(path, { ...opts, token });
 const run = fn => async (...a) => {
   try { say(''); await fn(...a); }
-  catch (err) { say(err.status === 401 ? 'Tu sesión venció. Recarga la página y entra de nuevo.' : err.message); }
+  catch (err) {
+    say(err.status === 401 ? 'Tu sesión venció. Recarga la página y entra de nuevo.'
+      : err.status === 409 ? 'Ya existe un producto con ese código de barras.' : err.message);
+  }
 };
 
 $('login').onsubmit = run(async e => {
@@ -24,25 +29,17 @@ $('login').onsubmit = run(async e => {
 $('logout').onclick = async () => { try { await call('/auth/v1/logout', { method: 'POST' }); } catch {} location.reload(); };
 
 async function load() {
-  const [products, orders] = await Promise.all([
+  const [list, orders] = await Promise.all([
     call('/rest/v1/products?select=*&order=created_at.desc,id'),
     call('/rest/v1/orders?select=*&order=created_at.desc&limit=100')]);
-
-  $('list').replaceChildren(...products.map(p => el('div', { className: 'line' },
-    el('span', { textContent: `${p.name} · ${cop(p.price)}${p.active ? '' : ' (oculto)'}` }),
-    el('span', { className: 'row' },
-      el('button', { className: 'ghost', textContent: 'Editar', onclick: () => edit(p) }),
-      el('button', { className: 'ghost', textContent: 'Borrar', onclick: run(async () => {
-        if (!confirm(`¿Borrar "${p.name}"?`)) return;
-        await call(`/rest/v1/products?id=eq.${p.id}`, { method: 'DELETE' });
-        await load();
-      }) })))));
+  products = list;
+  renderProducts();
 
   $('orders').replaceChildren(...(orders.length ? orders.map(o => {
     const select = el('select', { ariaLabel: 'Estado del pedido' }, ...['nuevo', 'confirmado', 'enviado', 'entregado', 'cancelado'].map(s => el('option', { textContent: s, selected: s === o.status })));
     select.onchange = run(() => call(`/rest/v1/orders?id=eq.${o.id}`, { method: 'PATCH', body: { status: select.value } }));
     return el('div', { className: 'line' },
-      el('div', {},
+      el('div', { className: 'grow' },
         el('b', { textContent: `#${o.id} · ${o.customer_name} · ${cop(o.total)}` }),
         el('p', { className: 'muted', textContent: `${o.phone} · ${o.address}` }),
         el('p', { className: 'muted', textContent: o.items.map(i => `${i.qty} x ${i.name}`).join(', ') }),
@@ -51,29 +48,124 @@ async function load() {
   }) : [el('p', { className: 'muted', textContent: 'Aún no hay pedidos.' })]));
 }
 
+function renderProducts() {
+  const q = $('filter').value.trim().toLowerCase();
+  const shown = products.filter(p => !q || p.name.toLowerCase().includes(q) || (p.barcode || '').includes(q));
+  $('list').replaceChildren(...(shown.length ? shown.map(p => el('div', { className: 'line item' },
+    el('div', { className: 'thumbbox' }, p.image_url ? el('img', { className: 'thumb', src: p.image_url, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : el('div', { className: 'thumb', textContent: '—' })),
+    el('div', { className: 'grow' },
+      el('b', { textContent: p.name }),
+      el('p', { className: 'muted', textContent: [cop(p.price), p.category, p.barcode, p.active ? '' : 'oculto'].filter(Boolean).join(' · ') })),
+    el('span', { className: 'row' },
+      el('button', { className: 'ghost', textContent: 'Editar', onclick: () => edit(p) }),
+      el('button', { className: 'ghost', textContent: 'Borrar', onclick: run(async () => {
+        if (!confirm(`¿Borrar "${p.name}"?`)) return;
+        await call(`/rest/v1/products?id=eq.${p.id}`, { method: 'DELETE' });
+        await load();
+      }) })))) : [el('p', { className: 'muted', textContent: 'No hay productos.' })]));
+}
+$('filter').oninput = renderProducts;
+
 function edit(p) {
-  editing = p;
-  for (const f of ['name', 'category', 'description', 'price']) form.elements[f].value = p[f];
-  form.elements.active.checked = p.active;
+  editing = p; setLookup(null);
+  const f = form.elements;
+  for (const k of ['name', 'category', 'description', 'price']) f.namedItem(k).value = p[k];
+  f.namedItem('barcode').value = p.barcode || '';
+  f.namedItem('active').checked = p.active;
   $('formTitle').textContent = 'Editar producto';
   form.scrollIntoView();
 }
 
-form.onreset = () => { editing = null; $('formTitle').textContent = 'Nuevo producto'; };
+function setLookup(url) {
+  lookupImage = url;
+  $('lookupImg').hidden = !url;
+  if (url) { $('lookupImg').referrerPolicy = 'no-referrer'; $('lookupImg').src = url; }
+}
 
+form.onreset = () => { editing = null; setLookup(null); $('lookupMsg').textContent = ''; $('formTitle').textContent = 'Nuevo producto'; };
+
+// ---- Buscar por código de barras
+async function searchCode() {
+  const f = form.elements, code = cleanCode(f.namedItem('barcode').value);
+  const out = $('lookupMsg');
+  f.namedItem('barcode').value = code;
+  if (!validCode(code)) { out.textContent = 'Escribe un código de 6 a 14 números.'; return; }
+  const have = products.find(p => p.barcode === code);
+  if (have && have !== editing) { edit(have); out.textContent = 'Ese código ya existe: cargué el producto para que lo edites.'; return; }
+  out.textContent = 'Buscando…';
+  const r = await lookup(code);
+  if (!r) { out.textContent = 'No lo encontré en internet. Escribe el nombre y sube una foto.'; return; }
+  if (r.name && !f.namedItem('name').value.trim()) f.namedItem('name').value = r.name;
+  setLookup(r.image);
+  out.textContent = `Encontrado en ${r.source}${r.image ? ' (con foto)' : ' (sin foto)'}. Revisa y guarda.`;
+}
+$('lookupBtn').onclick = run(searchCode);
+form.elements.namedItem('barcode').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(searchCode)(); } });
+
+// ---- Escáner con cámara
+let stopScan = null;
+const closeScan = () => { stopScan?.(); stopScan = null; if ($('scanner').open) $('scanner').close(); };
+$('scanBtn').onclick = () => {
+  if (!canScan) { $('lookupMsg').textContent = 'Este navegador no puede escanear. Escribe el código (en Chrome para Android sí funciona).'; return; }
+  $('scanMsg').textContent = 'Apunta la cámara al código de barras.';
+  $('scanner').showModal();
+  stopScan = startScan($('video'), (code, err) => {
+    if (code) { closeScan(); form.elements.namedItem('barcode').value = cleanCode(code); run(searchCode)(); }
+    else $('scanMsg').textContent = err?.name === 'NotAllowedError' ? 'Permite el uso de la cámara en tu navegador.' : 'No se pudo abrir la cámara.';
+  });
+};
+$('scanCancel').onclick = closeScan;
+$('scanner').onclose = () => { stopScan?.(); stopScan = null; };
+
+// ---- Guardar un producto
 form.onsubmit = run(async e => {
   e.preventDefault();
-  const f = form.elements;
-  const body = { name: f.name.value.trim(), category: f.category.value.trim(), description: f.description.value.trim(), price: Number(f.price.value), active: f.active.checked };
-  const file = f.photo.files[0];
+  const f = form.elements, v = k => f.namedItem(k);
+  const code = cleanCode(v('barcode').value);
+  if (code && !validCode(code)) return say('El código de barras debe tener de 6 a 14 números.');
+  const body = { name: v('name').value.trim(), category: v('category').value.trim(), description: v('description').value.trim(), price: Number(v('price').value), active: v('active').checked, barcode: code || null };
+  const file = v('photo').files[0];
   if (file) {
     const name = `${crypto.randomUUID()}.${file.type.split('/')[1]}`;
     await call(`/storage/v1/object/productos/${name}`, { method: 'POST', raw: true, body: file, headers: { 'Content-Type': file.type } });
     body.image_url = `${window.CONFIG.url}/storage/v1/object/public/productos/${name}`;
+  } else if (lookupImage) {
+    body.image_url = await ownImage(lookupImage, call);
   }
-  // "form.name" sería el nombre del formulario, por eso se usa form.elements
   await call(`/rest/v1/products${editing ? `?id=eq.${editing.id}` : ''}`, { method: editing ? 'PATCH' : 'POST', body });
   form.reset();
   await load();
   say('Guardado.');
+});
+
+// ---- Carga masiva desde Excel
+const bulk = t => { $('bulkMsg').textContent = t; };
+function endImport() { pending = null; $('preview').replaceChildren(); $('importBtn').hidden = $('cancelImport').hidden = true; $('file').value = ''; }
+$('cancelImport').onclick = () => { endImport(); bulk(''); };
+
+$('file').onchange = run(async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  endImport(); e.target.value = ''; bulk('Leyendo el archivo…');
+  try {
+    const items = buildItems(await readFile(file), products);
+    if ($('doLookup').checked) await enrich(items, (d, t) => bulk(`Buscando por código de barras… ${d} de ${t}`));
+    validate(items);
+    pending = items;
+    renderPreview($('preview'), items);
+    const c = s => items.filter(i => i.state === s).length;
+    bulk(`${items.length} filas: ${c('nuevo')} nuevas, ${c('actualiza')} por actualizar, ${c('error')} con problemas (esas no se importan).`);
+    $('importBtn').hidden = $('cancelImport').hidden = false;
+    $('importBtn').disabled = c('error') === items.length;
+  } catch (err) { bulk(''); say(err.message); }
+});
+
+$('importBtn').onclick = run(async () => {
+  if (!pending) return;
+  $('importBtn').disabled = true;
+  try {
+    const r = await commit(pending, call, (d, t) => bulk(`Guardando… ${d} de ${t}`));
+    endImport(); await load();
+    bulk(`Listo: ${r.nuevos} nuevos, ${r.actualizados} actualizados${r.errores ? `, ${r.errores} omitidos` : ''}.`);
+  } finally { $('importBtn').disabled = false; }
 });

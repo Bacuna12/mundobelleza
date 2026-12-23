@@ -44,3 +44,16 @@ footer{text-align:center;color:var(--muted);padding:24px 16px;font-size:.85rem}
   #openCart{display:inline-flex}.cartbar{display:none!important}
   dialog{width:min(440px,calc(100% - 32px));border-radius:18px;margin:auto}
 }
+/* Administración */
+.codebox{display:flex;gap:8px;margin-top:4px}.codebox input{flex:1;min-width:0}.codebox button{flex:none;padding:8px 14px}
+.thumb{width:52px;height:52px;object-fit:cover;border-radius:10px;background:#2b1c21;flex:none;display:grid;place-items:center;color:var(--muted)}
+.thumb.big{width:96px;height:96px;margin:4px 0 8px}
+.grow{flex:1;min-width:0}.grow p{overflow-wrap:anywhere}
+.item{align-items:flex-start;gap:10px}.thumbbox{flex:none}
+.badge{flex:none;font-size:.75rem;padding:3px 10px;border-radius:999px;border:1px solid var(--line)}
+.badge.nuevo{color:#9fe0b3;border-color:#9fe0b3}.badge.actualiza{color:#f2d28b;border-color:#f2d28b}.badge.error{color:#ff9b9b;border-color:#ff9b9b}
+label.check{display:flex;gap:10px;align-items:center}
+#video{width:100%;border-radius:14px;background:#000;aspect-ratio:4/3;object-fit:cover}
+#filter{margin-bottom:8px}
+#preview{max-height:55dvh;overflow:auto;margin:8px 0}
+.btn.ghost{background:transparent;color:var(--accent)}

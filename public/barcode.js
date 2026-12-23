@@ -3,6 +3,7 @@ const HOSTS = ['world.openbeautyfacts.org', 'world.openfoodfacts.org'];
 const IMG_OK = /^https:\/\/(images|static)\.(openbeautyfacts|openfoodfacts)\.org\//;
 const cache = new Map();
 
+export const isOpenImage = u => IMG_OK.test(u);
 export const cleanCode = v => String(v ?? '').replace(/\D/g, '');
 export const validCode = c => /^[0-9]{6,14}$/.test(c);
 
@@ -93,15 +94,30 @@ export async function searchByName(name) {
   return best && best.score >= 0.5 ? best : null;
 }
 
-// Foto de un producto: primero por código de barras (exacto) y luego por nombre (aproximado)
-export async function findPhoto(p, { byName = true } = {}) {
+// Ordena los resultados de la búsqueda en internet: los que más se parecen al nombre primero
+function rank(name, list) {
+  const q = tokens(name);
+  return list
+    .filter(i => (!i.w || (i.w >= 250 && i.h >= 250)) && (!i.w || (i.w / i.h > .45 && i.w / i.h < 2.3)))
+    .map((i, pos) => {
+      const t = new Set(tokens(`${i.title} ${i.domain}`));
+      return { ...i, score: q.length ? q.filter(w => t.has(w)).length / q.length : 0, pos };
+    })
+    .sort((a, b) => b.score - a.score || a.pos - b.pos)
+    .slice(0, 8);
+}
+
+// Foto de un producto: 1) código de barras (exacto), 2) búsqueda en internet por nombre si hay clave, 3) Open Beauty Facts por nombre
+export async function findPhoto(p, { byName = true, web = null } = {}) {
   if (p.barcode) {
     const r = await lookup(p.barcode);
-    if (r?.image) return { ...r, how: 'código de barras', score: 1 };
+    if (r?.image) return { ...r, how: 'código de barras', score: 1, cands: [] };
   }
-  if (byName) {
-    const r = await searchByName(p.name);
-    if (r) return { ...r, how: 'nombre' };
+  if (!byName) return null;
+  if (web && p.name) {
+    const list = rank(p.name, await web(p.name));   // si falla, el error llega a quien llama
+    if (list.length) return { image: list[0].url, name: list[0].title, source: list[0].domain || list[0].source, how: 'búsqueda en internet', score: list[0].score, cands: list, web: true };
   }
-  return null;
+  const r = await searchByName(p.name);
+  return r ? { ...r, how: 'nombre', cands: [] } : null;
 }

@@ -1,5 +1,5 @@
 import { el, cop } from './api.js';
-import { cleanCode, validCode, lookup } from './barcode.js';
+import { cleanCode, validCode, lookup, isOpenImage } from './barcode.js';
 
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const ALIAS = {
@@ -11,17 +11,24 @@ const ALIAS = {
   image: ['foto_url', 'foto', 'imagen', 'image', 'image_url', 'url_imagen'],
 };
 
-// Sube a nuestro almacenamiento una foto encontrada en internet; si no se puede, deja el enlace original.
-export async function ownImage(url, call) {
-  try {
+// Copia una foto de internet a nuestro almacenamiento. Con "proxy" (el servidor del Worker) puede descargar de cualquier sitio.
+export async function copyImage(url, call, proxy) {
+  let b;
+  if (proxy && !isOpenImage(url)) b = await proxy(url);
+  else {
     const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!r.ok) throw 0;
-    const b = await r.blob();
-    if (!/^image\/(jpeg|png|webp)$/.test(b.type) || b.size > 5e6) throw 0;
-    const name = `${crypto.randomUUID()}.${b.type.split('/')[1]}`;
-    await call(`/storage/v1/object/productos/${name}`, { method: 'POST', raw: true, body: b, headers: { 'Content-Type': b.type } });
-    return `${window.CONFIG.url}/storage/v1/object/public/productos/${name}`;
-  } catch { return url; }
+    if (!r.ok) throw new Error('No se pudo descargar la imagen');
+    b = await r.blob();
+  }
+  if (!/^image\/(jpeg|png|webp)$/.test(b.type) || b.size > 5e6) throw new Error('Formato de imagen no admitido');
+  const name = `${crypto.randomUUID()}.${b.type.split('/')[1]}`;
+  await call(`/storage/v1/object/productos/${name}`, { method: 'POST', raw: true, body: b, headers: { 'Content-Type': b.type } });
+  return `${window.CONFIG.url}/storage/v1/object/public/productos/${name}`;
+}
+
+// Igual, pero si no se puede copiar deja el enlace original
+export async function ownImage(url, call, proxy) {
+  try { return await copyImage(url, call, proxy); } catch { return url; }
 }
 
 function parseCSV(text) {

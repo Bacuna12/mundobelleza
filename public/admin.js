@@ -1,7 +1,7 @@
 import { api, cop, el } from './api.js';
 import { cleanCode, validCode, lookup, canScan, startScan, findPhoto } from './barcode.js';
 import { setupPhotos } from './photos.js';
-import { ownImage, readFile, buildItems, enrich, validate, commit, renderPreview } from './import.js';
+import { ownImage, copyImage, readFile, buildItems, enrich, validate, commit, renderPreview } from './import.js';
 
 const $ = id => document.getElementById(id);
 const form = $('product');
@@ -17,6 +17,24 @@ const run = fn => async (...a) => {
   }
 };
 
+// Servidor propio (Worker): búsqueda de fotos en internet y descarga segura. Solo responde a administradores.
+const worker = path => fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+async function web(q) {
+  const r = await worker('/api/fotos?q=' + encodeURIComponent(q));
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    const texto = { sin_clave: 'Falta activar la búsqueda en internet.', clave_invalida: 'La clave de búsqueda no es válida.', sin_creditos: 'Se acabaron las búsquedas gratis del servicio.' };
+    throw Object.assign(new Error(texto[d.error] || d.error || 'Error de búsqueda'), { code: d.error });
+  }
+  return (await r.json()).images;
+}
+async function proxy(url) {
+  const r = await worker('/api/imagen?url=' + encodeURIComponent(url));
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'No se pudo descargar la imagen');
+  return r.blob();
+}
+const estado = async () => { try { return (await (await worker('/api/estado')).json()).busqueda === true; } catch { return false; } };
+
 $('login').onsubmit = run(async e => {
   e.preventDefault();
   const s = await api('/auth/v1/token?grant_type=password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
@@ -25,9 +43,10 @@ $('login').onsubmit = run(async e => {
   e.target.reset();
   $('login').hidden = true; $('panel').hidden = false; $('logout').hidden = false;
   await load();
+  setupPhotos.checkStatus();
 });
 
-setupPhotos({ call, getProducts: () => products, reload: () => load() });
+setupPhotos({ call, getProducts: () => products, reload: () => load(), web, proxy, estado });
 
 $('logout').onclick = async () => { try { await call('/auth/v1/logout', { method: 'POST' }); } catch {} location.reload(); };
 
@@ -83,7 +102,7 @@ function edit(p) {
 }
 
 function setLookup(url) {
-  lookupImage = url;
+  lookupImage = url; if (!url) { lookupWeb = false; $('cands').replaceChildren(); }
   $('lookupImg').hidden = !url;
   if (url) { $('lookupImg').referrerPolicy = 'no-referrer'; $('lookupImg').src = url; }
 }
@@ -94,15 +113,23 @@ function showCurrent(p) { $('currentImg').hidden = !p?.image_url; if (p?.image_u
 const syncGoogle = () => { $('googleImg').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(form.elements.namedItem('name').value.trim() + ' ' + (form.elements.namedItem('barcode').value || '')); };
 form.elements.namedItem('name').addEventListener('input', syncGoogle);
 
-// Busca la foto del producto que se está editando, usando su código y su nombre
+// Busca la foto del producto que se está editando (código de barras y luego nombre) y muestra opciones
+let lookupWeb = false;
+function showCands(list) {
+  $('cands').replaceChildren(...list.map((c, i) => el('button', { type: 'button', className: 'cand', title: `${c.title} · ${c.domain || c.source}`, onclick: () => { setLookup(c.url); lookupWeb = true; $('lookupMsg').textContent = `Elegida: ${c.title}. Pulsa Guardar.`; } },
+    el('img', { src: c.thumb || c.url, alt: c.title, loading: 'lazy', referrerPolicy: 'no-referrer' }))));
+}
 $('autoPhoto').onclick = run(async () => {
   const f = form.elements, name = f.namedItem('name').value.trim(), barcode = cleanCode(f.namedItem('barcode').value);
   if (!name && !barcode) return void ($('lookupMsg').textContent = 'Escribe el nombre o el código primero.');
-  $('lookupMsg').textContent = 'Buscando foto por código y por nombre…';
-  const r = await findPhoto({ name, barcode });
+  $('lookupMsg').textContent = 'Buscando foto…'; $('cands').replaceChildren();
+  let r;
+  try { r = await findPhoto({ name, barcode }, { web }); }
+  catch (e) { if (e.code === 'sin_clave') r = await findPhoto({ name, barcode }); else throw e; }
   if (!r) { $('lookupMsg').textContent = 'No encontré foto. Usa "Buscar esta foto en Google Imágenes", copia el enlace de la imagen y pégalo en el campo de enlace.'; return; }
-  setLookup(r.image);
-  $('lookupMsg').textContent = `Encontrada (${r.source}, por ${r.how}): ${r.name || ''}. Si es el producto correcto, pulsa Guardar.`;
+  setLookup(r.image); lookupWeb = !!r.web;
+  if (r.cands?.length) showCands(r.cands);
+  $('lookupMsg').textContent = r.web ? `Encontré ${r.cands.length} opciones. Elige la mejor tocando su foto y pulsa Guardar.` : `Encontrada (${r.source}, por ${r.how}): ${r.name || ''}. Si es el producto correcto, pulsa Guardar.`;
 });
 
 // ---- Buscar por código de barras
@@ -153,9 +180,9 @@ form.onsubmit = run(async e => {
   } else if (v('photourl').value.trim()) {
     const link = v('photourl').value.trim();
     if (!/^https:\/\//i.test(link)) return say('El enlace de la foto debe empezar por https://');
-    body.image_url = await ownImage(link, call);
+    body.image_url = await ownImage(link, call, proxy);
   } else if (lookupImage) {
-    body.image_url = await ownImage(lookupImage, call);
+    body.image_url = lookupWeb ? await copyImage(lookupImage, call, proxy) : await ownImage(lookupImage, call);
   }
   await call(`/rest/v1/products${editing ? `?id=eq.${editing.id}` : ''}`, { method: editing ? 'PATCH' : 'POST', body });
   form.reset();

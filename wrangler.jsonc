@@ -1,5 +1,11 @@
 {
   "name": "mundobelleza",
+  "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public" }
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // Valores públicos (la clave "publishable" es pública por diseño)
+  "vars": {
+    "SUPABASE_URL": "https://wplkmzmkatqsfkyklebf.supabase.co",
+    "SUPABASE_KEY": "sb_publishable_EHsY8JmnGVSD6nwU0oeVbw_e-_Stq3a"
+  }
 }
